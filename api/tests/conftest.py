@@ -91,7 +91,7 @@ def api_client(monkeypatch, clean_jobs_store):
     monkeypatch.setattr(main, "_REGISTRY_API_KEY", "")
     from fastapi.testclient import TestClient
 
-    return TestClient(main.app)
+    return TestClient(main.app, base_url="http://localhost:8000")
 
 
 @pytest.fixture()
@@ -102,4 +102,4 @@ def api_client_with_auth(monkeypatch, clean_jobs_store):
     monkeypatch.setattr(main, "_REGISTRY_API_KEY", "test-secret-key")
     from fastapi.testclient import TestClient
 
-    return TestClient(main.app)
+    return TestClient(main.app, base_url="http://localhost:8000")

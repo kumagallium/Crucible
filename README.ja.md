@@ -166,6 +166,7 @@ SSH_PORT=<your-port> sudo bash setup-server.sh
 | `CRUCIBLE_UI_PORT` | `8081` | UI 公開ポート |
 | `CRUCIBLE_BASE_URL` | `http://127.0.0.1` | サーバーの SSE ベース URL |
 | `CRUCIBLE_CORS_ORIGINS` | *(localhost)* | CORS 許可オリジン（カンマ区切り） |
+| `CRUCIBLE_ALLOWED_HOSTS` | *(なし)* | UI と API が追加で受け付けるホスト名（カンマ区切り） |
 | `REGISTRY_API_KEY` | *(なし)* | API 認証キー |
 | `TOKEN_ENCRYPTION_KEY` | *(なし)* | GitHub Token 暗号化キー |
 | `AUTO_UPDATE_INTERVAL` | `3600` | 自動更新チェック間隔（秒、0 で無効化） |
@@ -182,6 +183,8 @@ CRUCIBLE_HOST=10.0.0.1
 CRUCIBLE_BASE_URL=http://10.0.0.1
 CRUCIBLE_CORS_ORIGINS=http://10.0.0.1:8081,http://localhost:8081
 ```
+
+UI と API は、知っているホスト名あての要求だけに答えます（`localhost`、`CRUCIBLE_HOST` と `CRUCIBLE_BASE_URL` のホスト、`CRUCIBLE_ALLOWED_HOSTS` に書いた名前）。手前にリバースプロキシを置くときは、`Host` をポートも含めてそのまま渡す設定にしてください（nginx では `proxy_set_header Host $http_host;`）。
 
 ローカルで利用する場合（デフォルト）は設定不要です。
 

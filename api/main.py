@@ -17,6 +17,7 @@ MCP Registry API — FastAPI バックエンド
 """
 from __future__ import annotations
 
+import hmac
 import logging
 import os
 import threading
@@ -41,6 +42,7 @@ from models import (
     RegisterRequest,
     ServerRecord,
 )
+from request_guard import RequestGuardMiddleware, build_allowed_hosts
 
 logger = logging.getLogger(__name__)
 
@@ -59,7 +61,9 @@ if not _REGISTRY_API_KEY:
 
 async def _verify_api_key(key: str = Security(_api_key_header)) -> None:
     """X-API-Key ヘッダーを検証する。REGISTRY_API_KEY 未設定時はスキップ。"""
-    if _REGISTRY_API_KEY and key != _REGISTRY_API_KEY:
+    if _REGISTRY_API_KEY and not hmac.compare_digest(
+        (key or "").encode(), _REGISTRY_API_KEY.encode()
+    ):
         raise HTTPException(status_code=401, detail="APIキーが無効です")
 
 
@@ -118,6 +122,15 @@ app.add_middleware(
     allow_origins=_cors_origins,
     allow_methods=["GET", "POST", "DELETE"],
     allow_headers=["X-API-Key", "Content-Type"],
+)
+
+# 要求の受け付け規則 (request_guard.py)
+# あとから足したミドルウェアが外側になるので、CORSMiddleware より後に足す
+_allowed_hosts = build_allowed_hosts(os.environ)
+app.add_middleware(
+    RequestGuardMiddleware,
+    get_allowed_hosts=lambda: _allowed_hosts,
+    get_allowed_origins=lambda: _cors_origins,
 )
 
 # ジョブストア (メモリ内; 再起動で消える)

@@ -166,6 +166,7 @@ SSH_PORT=<your-port> sudo bash setup-server.sh
 | `CRUCIBLE_UI_PORT` | `8081` | UI port |
 | `CRUCIBLE_BASE_URL` | `http://127.0.0.1` | Base URL for server SSE endpoints |
 | `CRUCIBLE_CORS_ORIGINS` | *(localhost)* | Allowed CORS origins (comma-separated) |
+| `CRUCIBLE_ALLOWED_HOSTS` | *(none)* | Additional host names the UI and API answer to (comma-separated) |
 | `REGISTRY_API_KEY` | *(none)* | API authentication key |
 | `TOKEN_ENCRYPTION_KEY` | *(none)* | Encryption key for GitHub tokens |
 | `AUTO_UPDATE_INTERVAL` | `3600` | Auto-update check interval in seconds (0 to disable) |
@@ -182,6 +183,8 @@ CRUCIBLE_HOST=10.0.0.1
 CRUCIBLE_BASE_URL=http://10.0.0.1
 CRUCIBLE_CORS_ORIGINS=http://10.0.0.1:8081,http://localhost:8081
 ```
+
+The UI and API only answer requests addressed to a host name they know: `localhost`, the hosts in `CRUCIBLE_HOST` and `CRUCIBLE_BASE_URL`, and any listed in `CRUCIBLE_ALLOWED_HOSTS`. If you use a reverse proxy, configure it to pass the `Host` header through unchanged, including the port (in nginx: `proxy_set_header Host $http_host;`).
 
 No configuration is needed for local-only use (default).
 
