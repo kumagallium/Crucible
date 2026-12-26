@@ -193,6 +193,8 @@ CRUCIBLE_BASE_URL=http://10.0.0.1
 CRUCIBLE_CORS_ORIGINS=http://10.0.0.1:8081,http://localhost:8081
 ```
 
+The UI has no login, and it adds the API key to the requests it passes on. Anyone who can reach its port can use the Registry, so bind it to a VPN address, never to a public address or `0.0.0.0`. If you only want to open the UI from one other machine, leave `CRUCIBLE_HOST` at its default and use an SSH tunnel: run `ssh -L 8081:127.0.0.1:8081 <server>`, then open `http://localhost:8081`.
+
 The UI and API answer requests addressed to the names below, and refuse all others with `403 Host not allowed`:
 
 - `localhost`, `127.0.0.1` and `[::1]`
@@ -205,11 +207,11 @@ Requests to the API that carry the right `X-API-Key` are accepted under any name
 | If you… | Then… |
 |---------|-------|
 | open the UI under another name or address | add that name to `CRUCIBLE_ALLOWED_HOSTS` |
-| put a reverse proxy in front | add its public name to `CRUCIBLE_ALLOWED_HOSTS`, and have it pass the `Host` header through unchanged, including the port (in nginx: `proxy_set_header Host $http_host;`) |
+| put a reverse proxy in front | add its public name to `CRUCIBLE_ALLOWED_HOSTS`, and have it pass the `Host` header through unchanged, including the port (in nginx: `proxy_set_header Host $http_host;`). Otherwise the UI does not open, or it opens but its buttons do nothing, and the check on the name may not protect you |
 | use scripts or the command line | call the API with `X-API-Key`; the UI accepts changes from its own pages only |
 | call the API from a page on another origin | list that exact origin in `CRUCIBLE_CORS_ORIGINS` |
 | use your own compose file | pass `CRUCIBLE_HOST`, `CRUCIBLE_BASE_URL` and `CRUCIBLE_ALLOWED_HOSTS` to both the UI and the API container |
-| run without `REGISTRY_API_KEY`, or with a short key or the example value | add the names used to call the API to `CRUCIBLE_ALLOWED_HOSTS` (such as `host.docker.internal`, or a service name other than the three above), and send bodies as `application/json`. `CRUCIBLE_CORS_ORIGINS=*` allows reading only |
+| run without `REGISTRY_API_KEY`, or with a short key or the example value | add the names used to call the API to `CRUCIBLE_ALLOWED_HOSTS` (such as `host.docker.internal`, or a service name other than the three above), and send bodies as `application/json`. `CRUCIBLE_CORS_ORIGINS=*` allows reading only. If the name in the UI's `API_BASE_URL` is missing, the UI shows an empty list |
 
 Apply changes to `.env` with `docker compose up -d` and the `-f` options you start it with (`restart` keeps the old values). When a request is refused, `docker compose logs ui api` shows the reason.
 
