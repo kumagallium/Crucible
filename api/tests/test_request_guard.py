@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import asyncio
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -264,13 +265,27 @@ class TestPreflight:
         assert resp.status_code == 200
         assert "POST" in resp.headers["access-control-allow-methods"]
 
-    def test_preflight_with_unknown_host(self, client):
+    @pytest.mark.parametrize("origin,status", [("http://localhost:8081", 200), ("https://evil.example", 400)])
+    def test_cors_answers_under_any_name(self, client, origin, status):
         resp = client.options("/api/servers", headers={
+            "Host": "registry-api:9000",
+            "Origin": origin,
+            "Access-Control-Request-Method": "POST",
+        })
+        assert resp.status_code == status
+        assert ("access-control-allow-origin" in resp.headers) == (status == 200)
+
+    @pytest.mark.parametrize("method,missing", [
+        ("OPTIONS", "Origin"), ("OPTIONS", "Access-Control-Request-Method"), ("GET", None), ("POST", None),
+    ])
+    def test_anything_else_needs_a_known_host(self, client, method, missing):
+        headers = {
             "Host": "evil.example",
             "Origin": "http://localhost:8081",
             "Access-Control-Request-Method": "POST",
-        })
-        assert resp.status_code == 403
+        }
+        headers.pop(missing, None)
+        assert client.request(method, "/api/servers", headers=headers).status_code == 403
 
 
 def _asgi_status(app, headers, method="GET"):
@@ -300,6 +315,7 @@ async def _ok_app(scope, receive, send):
 class TestApiKey:
     """正しい鍵が付いた要求には、規則を当てない。"""
 
+    KEY = "0123456789abcdef"  # 短すぎないとみなす下限の長さ
     # どれも、鍵が無ければ断られる要求
     HOST = (b"host", b"registry-api:9000")
     ORIGIN = (b"origin", b"https://dash.example")
@@ -319,26 +335,35 @@ class TestApiKey:
 
     @pytest.mark.parametrize("method,headers,refused", REFUSED)
     def test_right_key(self, method, headers, refused):
-        assert self._status("secret", b"secret", method, headers) == 200
+        assert self._status(self.KEY, self.KEY.encode(), method, headers) == 200
 
     @pytest.mark.parametrize("method,headers,refused", REFUSED)
     @pytest.mark.parametrize("setting,sent", [
-        ("secret", None), ("secret", b""), ("secret", b"secre"), ("secret", b"secret2"), ("secret", b"SECRET"),
+        (KEY, None), (KEY, b""), (KEY, b"0123456789abcde"), (KEY, b"0123456789abcdef0"), (KEY, b"0123456789ABCDEF"),
         # 鍵が未設定なら、何が付いていても当てる
-        ("", None), ("", b""), ("", b"secret"),
+        ("", None), ("", b""), ("", KEY.encode()),
+        # 短い鍵は、合っていても当てる
+        (KEY[:-1], KEY[:-1].encode()),
     ])
     def test_anything_else(self, setting, sent, method, headers, refused):
         assert self._status(setting, sent, method, headers) == refused
 
+    @pytest.mark.parametrize("method,headers,refused", REFUSED)
+    def test_example_key_does_not_count(self, method, headers, refused):
+        """見本の値はだれでも読めるので、合っていても当てる。"""
+        template = (Path(__file__).resolve().parents[2] / ".env.example").read_text(encoding="utf-8")
+        example = re.search(r"^REGISTRY_API_KEY=(.+)$", template, re.M).group(1)
+        assert self._status(example, example.encode(), method, headers) == refused
+
     def test_duplicated_host_is_refused_even_with_the_key(self):
-        assert self._status("secret", b"secret", "GET", [self.HOST, self.HOST]) == 400
+        assert self._status(self.KEY, self.KEY.encode(), "GET", [self.HOST, self.HOST]) == 400
 
     def test_key_is_the_one_the_api_checks(self, client, monkeypatch):
         import main
 
-        monkeypatch.setattr(main, "_REGISTRY_API_KEY", "test-secret-key")
+        monkeypatch.setattr(main, "_REGISTRY_API_KEY", self.KEY)
         assert client.get("/api/servers", headers={"X-API-Key": "wrong"}).status_code == 401
-        for key, status in [("wrong", 403), ("test-secret-key", 200)]:
+        for key, status in [("wrong", 403), (self.KEY, 200)]:
             resp = client.get("/api/servers", headers={"Host": "registry-api:9000", "X-API-Key": key})
             assert resp.status_code == status
 

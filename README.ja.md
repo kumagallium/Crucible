@@ -200,7 +200,7 @@ UI と API は、次の名前あての要求にだけ答えます。ほかの名
 - `CRUCIBLE_ALLOWED_HOSTS` に書いた名前（そのままの名前。`*` は使えません）
 - ほかのコンテナから（API だけ）: ポート 8000 の `api`・`crucible-api`・`mcp-registry-api`
 
-API は、正しい `X-API-Key` が付いた要求なら、どの名前あてでも受けます。鍵を使うプログラムのために設定を足す必要はありません。
+API は、正しい `X-API-Key` が付いた要求なら、どの名前あてでも受けます。鍵を使うプログラムのために設定を足す必要はありません。これが当てはまるのは 16 文字以上の鍵です。`.env.example` の見本の値は、だれでも読めるので含みません。
 
 | こういうとき | すること |
 |------------|---------|
@@ -209,7 +209,7 @@ API は、正しい `X-API-Key` が付いた要求なら、どの名前あてで
 | スクリプトやコマンドから使う | `X-API-Key` を付けて API を呼ぶ（UI が変更を受け付けるのは自分の画面からだけ） |
 | 別のオリジンの画面から API を呼ぶ | そのオリジンを `CRUCIBLE_CORS_ORIGINS` に書く |
 | 自分で書いた compose を使う | `CRUCIBLE_HOST`・`CRUCIBLE_BASE_URL`・`CRUCIBLE_ALLOWED_HOSTS` を、UI と API の両方のコンテナに渡す |
-| `REGISTRY_API_KEY` を設定していない | ほかのコンテナが API を呼ぶときの名前（`host.docker.internal` や、上の 3 つと違うサービス名）を `CRUCIBLE_ALLOWED_HOSTS` に足し、本文は `application/json` で送る。`CRUCIBLE_CORS_ORIGINS=*` が効くのは読み取りだけ |
+| `REGISTRY_API_KEY` を設定していない、または短い鍵や見本の値を使っている | API を呼ぶときの名前（`host.docker.internal` や、上の 3 つと違うサービス名など）を `CRUCIBLE_ALLOWED_HOSTS` に足し、本文は `application/json` で送る。`CRUCIBLE_CORS_ORIGINS=*` が効くのは読み取りだけ |
 
 `.env` を変えたら、起動のときと同じ `-f` を付けて `docker compose up -d` で反映します（`restart` では前の値のままです）。断られた理由は `docker compose logs ui api` で見られます。
 

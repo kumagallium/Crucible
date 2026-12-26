@@ -7,7 +7,8 @@
   D. 応答に X-Content-Type-Options: nosniff を付ける
 
 A〜C は、だまされたブラウザから来る要求を断るためのもの。正しい X-API-Key が付いた要求には当てない
-(だます側は鍵を知らないので、鍵を使うプログラムの呼び方は変えなくてよい)。鍵が未設定なら必ず当てる。
+(だます側は鍵を知らないので、鍵を使うプログラムの呼び方は変えなくてよい)。鍵が未設定のときと、
+だれでも当てられる鍵 (短いもの・.env.example の見本の値) のときは、必ず当てる。
 
 X-Forwarded-Host / Forwarded は呼び出し元が自由に付けられるので参照しない。
 """
@@ -36,6 +37,9 @@ _UNSPECIFIED_HOSTS = frozenset({"0.0.0.0", "::"})
 _SAFE_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
 # 2 回以上現れたら断るヘッダー
 _SINGLE_HEADERS = frozenset({"host", "origin", "content-type"})
+# 合っていても規則を当てる鍵。総当たりで当てられる長さのものと、公開している見本の値
+_MIN_API_KEY_LENGTH = 16
+_EXAMPLE_API_KEY = "your_random_api_key_here"
 
 # 断るときの文。別の名前で開きたい人が、見る設定に行き着けるようにする
 _HOST_REJECTED = "Host not allowed (see CRUCIBLE_ALLOWED_HOSTS)"
@@ -125,6 +129,11 @@ def check_request(
     要求を規則に当てる。断るときは (ステータス, detail)、通すときは None。
     headers のキーは小文字。
     """
+    # ブラウザの事前確認には CORS の処理が答え、API の中身には届かない。事前確認に鍵は付かないので、
+    # ここで断ると、鍵を使う別のオリジンの画面が本番の要求を送れない
+    if method == "OPTIONS" and "origin" in headers and "access-control-request-method" in headers:
+        return None
+
     host_header = headers.get("host")
     parsed = parse_host_port(host_header)
     if host_header is None or parsed is None:
@@ -132,10 +141,6 @@ def check_request(
     host, port = parsed
     if host not in allowed_hosts and not (host in _CONTAINER_HOSTS and port == _CONTAINER_PORT):
         return 403, _HOST_REJECTED
-
-    # 事前確認は Host だけを見て CORS の処理に渡す
-    if method == "OPTIONS":
-        return None
 
     if method not in _SAFE_METHODS:
         origin = headers.get("origin")
@@ -172,7 +177,9 @@ class RequestGuardMiddleware:
 
     def _has_api_key(self, headers: Mapping[str, str]) -> bool:
         key = self._get_api_key()
-        return bool(key) and hmac.compare_digest(headers.get("x-api-key", "").encode(), key.encode())
+        if len(key) < _MIN_API_KEY_LENGTH or key == _EXAMPLE_API_KEY:
+            return False
+        return hmac.compare_digest(headers.get("x-api-key", "").encode(), key.encode())
 
     def _log_rejection(self, detail: str, headers: Mapping[str, str]) -> None:
         """断った理由を、届いた Host と Origin と一緒に記録する。値は外から来るので、短く切って表示できる文字だけにする。"""

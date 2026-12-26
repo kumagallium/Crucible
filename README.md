@@ -200,7 +200,7 @@ The UI and API answer requests addressed to the names below, and refuse all othe
 - the names in `CRUCIBLE_ALLOWED_HOSTS` (exact names, no wildcards)
 - from other containers, API only: `api`, `crucible-api` and `mcp-registry-api` on port 8000
 
-Requests to the API that carry the right `X-API-Key` are accepted under any name, so programs that use the key need no extra setting.
+Requests to the API that carry the right `X-API-Key` are accepted under any name, so programs that use the key need no extra setting. This holds for keys of at least 16 characters, and not for the example value in `.env.example`, which anyone can read.
 
 | If you… | Then… |
 |---------|-------|
@@ -209,7 +209,7 @@ Requests to the API that carry the right `X-API-Key` are accepted under any name
 | use scripts or the command line | call the API with `X-API-Key`; the UI accepts changes from its own pages only |
 | call the API from a page on another origin | list that exact origin in `CRUCIBLE_CORS_ORIGINS` |
 | use your own compose file | pass `CRUCIBLE_HOST`, `CRUCIBLE_BASE_URL` and `CRUCIBLE_ALLOWED_HOSTS` to both the UI and the API container |
-| run without `REGISTRY_API_KEY` | add the names other containers use for the API to `CRUCIBLE_ALLOWED_HOSTS` (such as `host.docker.internal`, or a service name other than the three above), and send bodies as `application/json`. `CRUCIBLE_CORS_ORIGINS=*` allows reading only |
+| run without `REGISTRY_API_KEY`, or with a short key or the example value | add the names used to call the API to `CRUCIBLE_ALLOWED_HOSTS` (such as `host.docker.internal`, or a service name other than the three above), and send bodies as `application/json`. `CRUCIBLE_CORS_ORIGINS=*` allows reading only |
 
 Apply changes to `.env` with `docker compose up -d` and the `-f` options you start it with (`restart` keeps the old values). When a request is refused, `docker compose logs ui api` shows the reason.
 
