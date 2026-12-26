@@ -12,7 +12,8 @@ import * as stop from "./servers/[name]/stop/route";
 import * as update from "./servers/[name]/update/route";
 import * as servers from "./servers/route";
 import * as settings from "./settings/route";
-import { middleware } from "../../middleware";
+import { config, middleware } from "../../middleware";
+import nextConfig from "../../../next.config";
 
 const mockFetch = vi.fn();
 
@@ -136,6 +137,20 @@ describe("中継", () => {
 });
 
 describe("middleware", () => {
+  it.each([
+    ["/", true],
+    ["/register", true],
+    ["/api/servers", true],
+    ["/_next/image", true],
+    ["/_next/static/chunks/main.js", false],
+  ])("当てる範囲: %s", (path, expected) => {
+    expect(config.matcher.some((m) => new RegExp(`^${m}$`).test(path))).toBe(expected);
+  });
+
+  it("画像の変換は止めてある", () => {
+    expect(nextConfig.images?.unoptimized).toBe(true);
+  });
+
   it("ページも知らない Host では開けない", () => {
     const res = middleware(request("GET", { Host: "evil.example:8081" }, "/"));
     expect(res.status).toBe(403);

@@ -11,5 +11,5 @@ export function middleware(req: NextRequest) {
 export const config = {
   // 実行時の環境変数を読むため Node.js で動かす
   runtime: "nodejs",
-  matcher: ["/((?!_next/static|_next/image|favicon\\.ico).*)"],
+  matcher: ["/((?!_next/static|favicon\\.ico).*)"],
 };
