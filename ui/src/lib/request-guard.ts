@@ -8,6 +8,10 @@ export type Rejection = { status: number; detail: string };
 
 type Env = Record<string, string | undefined>;
 
+// 断るときの文。別の名前で開きたい人が、見る設定に行き着けるようにする
+const HOST_REJECTED = "Host not allowed (see CRUCIBLE_ALLOWED_HOSTS)";
+const ORIGIN_REJECTED = "Origin not allowed (it must match the Host header)";
+
 const LOOPBACK_HOSTS = ["localhost", "127.0.0.1", "::1"];
 // すべてのアドレスを表す値は、ホスト名として扱わない
 const UNSPECIFIED_HOSTS = new Set(["0.0.0.0", "::"]);
@@ -69,7 +73,7 @@ export function checkRequest(
   const hostHeader = headers.get("host");
   const host = parseHost(hostHeader);
   if (hostHeader === null || host === null || !allowedHosts.has(host)) {
-    return { status: 403, detail: "Host not allowed" };
+    return { status: 403, detail: HOST_REJECTED };
   }
 
   // 事前確認は Host だけを見る
@@ -81,7 +85,7 @@ export function checkRequest(
       origin !== null
         ? ORIGIN.exec(origin)?.[1].toLowerCase() === hostHeader.toLowerCase()
         : headers.get("sec-fetch-site") === "same-origin";
-    if (!sameOrigin) return { status: 403, detail: "Origin not allowed" };
+    if (!sameOrigin) return { status: 403, detail: ORIGIN_REJECTED };
   }
 
   if (hasBody(headers)) {

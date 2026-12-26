@@ -29,6 +29,10 @@ _SAFE_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
 # 2 回以上現れたら断るヘッダー
 _SINGLE_HEADERS = frozenset({"host", "origin", "content-type"})
 
+# 断るときの文。別の名前で開きたい人が、見る設定に行き着けるようにする
+_HOST_REJECTED = "Host not allowed (see CRUCIBLE_ALLOWED_HOSTS)"
+_ORIGIN_REJECTED = "Origin not allowed (see CRUCIBLE_CORS_ORIGINS)"
+
 _FORBIDDEN_IN_HOST = re.compile(r"[\s\x00-\x1f\x7f/@\\?#,]")
 _BRACKETED_HOST = re.compile(r"\[([0-9A-Fa-f:.]+)\](?::([0-9]+))?")
 _PLAIN_HOST = re.compile(r"([^\[\]:]+)(?::([0-9]+))?")
@@ -113,10 +117,10 @@ def check_request(
     host_header = headers.get("host")
     parsed = parse_host_port(host_header)
     if host_header is None or parsed is None:
-        return 403, "Host not allowed"
+        return 403, _HOST_REJECTED
     host, port = parsed
     if host not in allowed_hosts and not (host in _CONTAINER_HOSTS and port == _CONTAINER_PORT):
-        return 403, "Host not allowed"
+        return 403, _HOST_REJECTED
 
     # 事前確認は Host だけを見て CORS の処理に渡す
     if method == "OPTIONS":
@@ -126,9 +130,9 @@ def check_request(
         origin = headers.get("origin")
         if origin is not None:
             if not _origin_allowed(origin, host_header, allowed_origins):
-                return 403, "Origin not allowed"
+                return 403, _ORIGIN_REJECTED
         elif headers.get("sec-fetch-site") not in (None, "same-origin", "none"):
-            return 403, "Origin not allowed"
+            return 403, _ORIGIN_REJECTED
 
     if _has_body(headers):
         media_type = headers.get("content-type", "").split(";", 1)[0].strip().lower()

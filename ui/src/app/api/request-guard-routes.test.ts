@@ -71,7 +71,7 @@ describe.each(HANDLERS)("%s", (_label, method, handler) => {
   it("知らない Host は 403 で中継しない", async () => {
     const res = await call({ ...SAME, Host: "evil.example:8081" });
     expect(res.status).toBe(403);
-    expect(await res.json()).toEqual({ detail: "Host not allowed" });
+    expect(await res.json()).toEqual({ detail: "Host not allowed (see CRUCIBLE_ALLOWED_HOSTS)" });
     expect(mockFetch).not.toHaveBeenCalled();
   });
 

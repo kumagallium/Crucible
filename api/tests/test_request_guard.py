@@ -66,11 +66,11 @@ class TestBuildAllowedHosts:
 
 class TestCheckRequest:
     def test_missing_host(self):
-        assert _check("GET", host=None) == (403, "Host not allowed")
+        assert _check("GET", host=None) == (403, "Host not allowed (see CRUCIBLE_ALLOWED_HOSTS)")
 
     def test_forwarded_headers_are_ignored(self):
         assert _check("GET", host="evil.example", x_forwarded_host="localhost") == (
-            403, "Host not allowed",
+            403, "Host not allowed (see CRUCIBLE_ALLOWED_HOSTS)",
         )
 
     def test_same_authority_origin(self):
@@ -144,7 +144,7 @@ class TestHostRule:
     def test_rejected(self, client, host):
         resp = client.get("/api/servers", headers={"Host": host})
         assert resp.status_code == 403
-        assert resp.json() == {"detail": "Host not allowed"}
+        assert resp.json() == {"detail": "Host not allowed (see CRUCIBLE_ALLOWED_HOSTS)"}
         assert resp.headers["x-content-type-options"] == "nosniff"
 
     @pytest.mark.parametrize("host", [
