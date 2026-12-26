@@ -60,6 +60,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
   vi.unstubAllEnvs();
 });
@@ -101,28 +102,36 @@ describe.each(HANDLERS)("%s", (_label, method, handler) => {
   });
 });
 
+// name / jobId を中継先のパスに入れるハンドラの全部
+const NAMED = [
+  ["GET 詳細", "GET", server.GET, "/api/servers/", ""],
+  ["DELETE", "DELETE", server.DELETE, "/api/servers/", ""],
+  ["stop", "POST", stop.POST, "/api/servers/", "/stop"],
+  ["restart", "POST", restart.POST, "/api/servers/", "/restart"],
+  ["update", "POST", update.POST, "/api/servers/", "/update"],
+  ["dify-connect", "POST", difyConnect.POST, "/api/servers/", "/dify-connect"],
+  ["logs", "GET", jobLogs.GET, "/api/jobs/", "/logs"],
+] as const;
+
+describe.each(NAMED)("中継先のパス: %s", (_label, method, handler, before, after) => {
+  const call = (name: string) => (handler as Handler)(request(method, SAME), params(name));
+
+  it.each(["../x", "a/../../x", "%2F", "x?y#z"])("1 区切りにエンコードする: %s", async (name) => {
+    await call(name);
+    expect(forwardedPath()).toBe(`${before}${encodeURIComponent(name)}${after}`);
+  });
+
+  it.each([".", "..", ""])("1 区切りにできない値は中継しない: 「%s」", async (name) => {
+    expect((await call(name)).status).toBe(404);
+    expect(mockFetch).not.toHaveBeenCalled();
+  });
+});
+
 describe("中継", () => {
   it("JSON の POST と本文なしの POST を中継する", async () => {
     await servers.POST(request("POST", { ...SAME, ...JSON_BODY }));
     await stop.POST(request("POST", SAME), params("x"));
     expect(mockFetch).toHaveBeenCalledTimes(2);
-  });
-
-  it.each(["../x", "a/../../x", "%2F", "x?y#z"])(
-    "name は 1 区切りにエンコードする: %s",
-    async (name) => {
-      await server.DELETE(request("DELETE", SAME), params(name));
-      expect(forwardedPath()).toBe(`/api/servers/${encodeURIComponent(name)}`);
-      mockFetch.mockClear();
-      await stop.POST(request("POST", SAME), params(name));
-      expect(forwardedPath()).toBe(`/api/servers/${encodeURIComponent(name)}/stop`);
-    },
-  );
-
-  it.each([".", ".."])("区切りにできない name は中継しない: %s", async (name) => {
-    const res = await server.DELETE(request("DELETE", SAME), params(name));
-    expect(res.status).toBe(404);
-    expect(mockFetch).not.toHaveBeenCalled();
   });
 
   it.each([
@@ -136,7 +145,7 @@ describe("中継", () => {
   });
 });
 
-describe("middleware", () => {
+describe("middleware と全体の設定", () => {
   it.each([
     ["/", true],
     ["/register", true],
@@ -149,6 +158,23 @@ describe("middleware", () => {
 
   it("画像の変換は止めてある", () => {
     expect(nextConfig.images?.unoptimized).toBe(true);
+  });
+
+  it("全部のパスに、枠の禁止と nosniff を付ける", async () => {
+    const rules = await nextConfig.headers!();
+    expect(rules.find((rule) => rule.source === "/:path*")?.headers).toEqual(
+      expect.arrayContaining([
+        { key: "X-Content-Type-Options", value: "nosniff" },
+        { key: "X-Frame-Options", value: "DENY" },
+        { key: "Content-Security-Policy", value: "frame-ancestors 'none'" },
+      ]),
+    );
+  });
+
+  it("断った理由を記録する", () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    middleware(request("GET", { Host: "log.example:8081" }, "/"));
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining("Host: log.example:8081"));
   });
 
   it("ページも知らない Host では開けない", () => {

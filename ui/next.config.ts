@@ -7,17 +7,14 @@ const nextConfig: NextConfig = {
   async headers() {
     return [
       {
-        // 全ページ: 他サイトの枠に入れさせない
+        // 他サイトの枠に入れさせない・中身の種類を推測させない
         source: "/:path*",
         headers: [
+          { key: "X-Content-Type-Options", value: "nosniff" },
           { key: "X-Frame-Options", value: "DENY" },
           { key: "Content-Security-Policy", value: "frame-ancestors 'none'" },
           { key: "Referrer-Policy", value: "same-origin" },
         ],
-      },
-      {
-        source: "/api/:path*",
-        headers: [{ key: "X-Content-Type-Options", value: "nosniff" }],
       },
     ];
   },

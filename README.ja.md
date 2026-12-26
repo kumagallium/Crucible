@@ -129,6 +129,15 @@ docker compose -f docker-compose.yml -f docker-compose.dify.yml up -d
 - **UI**: http://127.0.0.1:8081
 - **API**: http://127.0.0.1:8080
 
+### 更新
+
+```bash
+git pull
+docker compose up -d --build
+```
+
+起動のときと同じ `-f` を付けてください（`docker-compose.dify.yml` を使う場合など）。`setup-server.sh` で入れた場合は、`docker compose` に `sudo` を付けます。
+
 ## サーバーデプロイ
 
 **Ubuntu 22.04 LTS** でテスト済み。セットアップスクリプトが Docker のインストール、セキュリティ強化、Crucible の起動を一括で行います。
@@ -184,7 +193,22 @@ CRUCIBLE_BASE_URL=http://10.0.0.1
 CRUCIBLE_CORS_ORIGINS=http://10.0.0.1:8081,http://localhost:8081
 ```
 
-UI と API は、知っているホスト名あての要求だけに答えます（`localhost`、`CRUCIBLE_HOST` と `CRUCIBLE_BASE_URL` のホスト、`CRUCIBLE_ALLOWED_HOSTS` に書いた名前）。手前にリバースプロキシを置くときは、`Host` をポートも含めてそのまま渡す設定にしてください（nginx では `proxy_set_header Host $http_host;`）。
+UI と API は、次の名前あての要求にだけ答えます。ほかの名前には `403 Host not allowed` を返します。
+
+- `localhost`・`127.0.0.1`・`[::1]`
+- `CRUCIBLE_HOST` と `CRUCIBLE_BASE_URL` のホスト（`0.0.0.0` は数えません）
+- `CRUCIBLE_ALLOWED_HOSTS` に書いた名前（そのままの名前。`*` は使えません）
+- ほかのコンテナから（API だけ）: ポート 8000 の `api`・`crucible-api`・`mcp-registry-api`
+
+| こういうとき | すること |
+|------------|---------|
+| 別の名前や IP で開く。コンテナから `host.docker.internal` のような名前で API を呼ぶ | その名前を `CRUCIBLE_ALLOWED_HOSTS` に足す |
+| 手前にリバースプロキシを置く | 公開する名前を `CRUCIBLE_ALLOWED_HOSTS` に足し、`Host` をポートも含めてそのまま渡す（nginx では `proxy_set_header Host $http_host;`） |
+| スクリプトやコマンドから使う | `X-API-Key` を付けて API を呼び、本文は `application/json` で送る（UI が変更を受け付けるのは自分の画面からだけ） |
+| 別のオリジンの画面から API を呼ぶ | そのオリジンを `CRUCIBLE_CORS_ORIGINS` に書く（`*` が効くのは読み取りだけ） |
+| 自分で書いた compose を使う | `CRUCIBLE_HOST`・`CRUCIBLE_BASE_URL`・`CRUCIBLE_ALLOWED_HOSTS` を、UI と API の両方のコンテナに渡す。API のサービス名が上の 3 つと違うときは、その名前も足す |
+
+`.env` を変えたら、起動のときと同じ `-f` を付けて `docker compose up -d` で反映します（`restart` では前の値のままです）。断られた理由は `docker compose logs ui api` で見られます。
 
 ローカルで利用する場合（デフォルト）は設定不要です。
 

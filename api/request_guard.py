@@ -1,5 +1,5 @@
 """
-要求の受け付け規則 (UI 側の ui/src/lib/request-guard.ts と同じ意味にする)
+要求の受け付け規則 (UI 側の ui/src/lib/request-guard.ts と同じ意味にする。違う点はそちらの先頭に書いた)
 
   A. Host ヘッダーのホスト名が許可一覧にある要求だけを受ける
   B. 書き換える要求 (GET / HEAD / OPTIONS 以外) は、出どころが許可されたものだけを受ける
@@ -11,9 +11,13 @@ X-Forwarded-Host / Forwarded は呼び出し元が自由に付けられるので
 from __future__ import annotations
 
 import json
+import logging
 import re
+import time
 from collections.abc import Callable, Collection, Mapping
 from typing import Optional
+
+logger = logging.getLogger(__name__)
 
 # ループバックの名前
 _LOOPBACK_HOSTS = frozenset({"localhost", "127.0.0.1", "::1"})
@@ -32,6 +36,9 @@ _SINGLE_HEADERS = frozenset({"host", "origin", "content-type"})
 # 断るときの文。別の名前で開きたい人が、見る設定に行き着けるようにする
 _HOST_REJECTED = "Host not allowed (see CRUCIBLE_ALLOWED_HOSTS)"
 _ORIGIN_REJECTED = "Origin not allowed (see CRUCIBLE_CORS_ORIGINS)"
+# 記録は 1 分に 10 行まで・同じ内容は 1 分に 1 回 (要求を繰り返されても記録が膨らまない)
+_LOG_WINDOW_SECONDS = 60
+_MAX_LINES_PER_WINDOW = 10
 
 _FORBIDDEN_IN_HOST = re.compile(r"[\s\x00-\x1f\x7f/@\\?#,]")
 _BRACKETED_HOST = re.compile(r"\[([0-9A-Fa-f:.]+)\](?::([0-9]+))?")
@@ -60,7 +67,7 @@ def parse_host(value: Optional[str]) -> Optional[str]:
 
 def _host_from_setting(value: str) -> Optional[str]:
     """設定値 (host / host:port / http://host:port) からホスト名を取り出す。"""
-    text = value.strip()
+    text = value.strip().rstrip("/")
     if "://" in text:
         text = re.split(r"[/?#]", text.split("://", 1)[1], maxsplit=1)[0]
         text = text.rsplit("@", 1)[-1]
@@ -154,6 +161,26 @@ class RequestGuardMiddleware:
         self.app = app
         self._get_allowed_hosts = get_allowed_hosts
         self._get_allowed_origins = get_allowed_origins
+        self._window_start = 0.0
+        self._lines: set[str] = set()
+
+    def _log_rejection(self, detail: str, headers: Mapping[str, str]) -> None:
+        """断った理由を、届いた Host と Origin と一緒に記録する。値は外から来るので、短く切って表示できる文字だけにする。"""
+        now = time.monotonic()
+        if now - self._window_start >= _LOG_WINDOW_SECONDS:
+            self._window_start = now
+            self._lines.clear()
+
+        def shown(name: str) -> str:
+            return re.sub(r"[^\x21-\x7e]", "?", headers.get(name, "-")[:100])
+
+        line = f"Refused: {detail}. Host: {shown('host')}, Origin: {shown('origin')}"
+        if detail == _HOST_REJECTED:
+            line += f". Accepted hosts: {', '.join(sorted(self._get_allowed_hosts()))}"
+        if line in self._lines or len(self._lines) >= _MAX_LINES_PER_WINDOW:
+            return
+        self._lines.add(line)
+        logger.warning("%s", line)
 
     async def __call__(self, scope, receive, send) -> None:
         if scope["type"] != "http":
@@ -194,6 +221,7 @@ class RequestGuardMiddleware:
             return
 
         status, detail = rejection
+        self._log_rejection(detail, headers)
         body = json.dumps({"detail": detail}).encode()
         await send_with_headers({
             "type": "http.response.start",

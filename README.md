@@ -129,6 +129,15 @@ docker compose -f docker-compose.yml -f docker-compose.dify.yml up -d
 - **UI**: http://127.0.0.1:8081
 - **API**: http://127.0.0.1:8080
 
+### Updating
+
+```bash
+git pull
+docker compose up -d --build
+```
+
+Use the same `-f` options as when you start it, for example with `docker-compose.dify.yml`. If you installed with `setup-server.sh`, run `docker compose` with `sudo`.
+
 ## Server Deployment
 
 Tested on **Ubuntu 22.04 LTS**. The setup script installs Docker, configures security hardening, and starts Crucible.
@@ -184,7 +193,22 @@ CRUCIBLE_BASE_URL=http://10.0.0.1
 CRUCIBLE_CORS_ORIGINS=http://10.0.0.1:8081,http://localhost:8081
 ```
 
-The UI and API only answer requests addressed to a host name they know: `localhost`, the hosts in `CRUCIBLE_HOST` and `CRUCIBLE_BASE_URL`, and any listed in `CRUCIBLE_ALLOWED_HOSTS`. If you use a reverse proxy, configure it to pass the `Host` header through unchanged, including the port (in nginx: `proxy_set_header Host $http_host;`).
+The UI and API answer requests addressed to the names below, and refuse all others with `403 Host not allowed`:
+
+- `localhost`, `127.0.0.1` and `[::1]`
+- the hosts in `CRUCIBLE_HOST` and `CRUCIBLE_BASE_URL` (`0.0.0.0` does not count)
+- the names in `CRUCIBLE_ALLOWED_HOSTS` (exact names, no wildcards)
+- from other containers, API only: `api`, `crucible-api` and `mcp-registry-api` on port 8000
+
+| If you… | Then… |
+|---------|-------|
+| open it under another name or address, or call the API from a container as something like `host.docker.internal` | add that name to `CRUCIBLE_ALLOWED_HOSTS` |
+| put a reverse proxy in front | add its public name to `CRUCIBLE_ALLOWED_HOSTS`, and have it pass the `Host` header through unchanged, including the port (in nginx: `proxy_set_header Host $http_host;`) |
+| use scripts or the command line | call the API with `X-API-Key` and send bodies as `application/json`; the UI accepts changes from its own pages only |
+| call the API from a page on another origin | list that exact origin in `CRUCIBLE_CORS_ORIGINS` (`*` works for reading only) |
+| use your own compose file | pass `CRUCIBLE_HOST`, `CRUCIBLE_BASE_URL` and `CRUCIBLE_ALLOWED_HOSTS` to both the UI and the API container; if your API service has another name than the three above, list that name too |
+
+Apply changes to `.env` with `docker compose up -d` and the `-f` options you start it with (`restart` keeps the old values). When a request is refused, `docker compose logs ui api` shows the reason.
 
 No configuration is needed for local-only use (default).
 

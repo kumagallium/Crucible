@@ -1,4 +1,4 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach, type MockInstance } from "vitest";
 import { parseHost, buildAllowedHosts, checkRequest } from "./request-guard";
 
 const check = (
@@ -35,14 +35,23 @@ describe("buildAllowedHosts", () => {
 
   it("環境変数のホスト名を足す", () => {
     const hosts = buildAllowedHosts({
-      CRUCIBLE_ALLOWED_HOSTS: "a.example, b.example:8080 ,http://C.example:9/x,fd00::2,",
-      CRUCIBLE_BASE_URL: "http://10.0.0.1",
+      CRUCIBLE_ALLOWED_HOSTS: "a.example, b.example:8080 ,http://C.example:9/x,fd00::2,d.example/,",
+      CRUCIBLE_BASE_URL: "http://user:pass@10.0.0.1/",
       CRUCIBLE_HOST: "fd00::1",
     });
-    for (const h of ["a.example", "b.example", "c.example", "fd00::2", "10.0.0.1", "fd00::1"]) {
+    for (const h of [
+      "a.example", "b.example", "c.example", "d.example", "fd00::2", "10.0.0.1", "fd00::1",
+    ]) {
       expect(hosts).toContain(h);
     }
   });
+
+  it.each(["localhost@evil.example", "evil.example/x", "http//evil.example", "/"])(
+    "読めない書き方は足さない: %s",
+    (value) => {
+      expect(buildAllowedHosts({ CRUCIBLE_ALLOWED_HOSTS: value }).size).toBe(3);
+    },
+  );
 
   it.each(["0.0.0.0", "::", ""])("CRUCIBLE_HOST=%s は足さない", (value) => {
     expect(buildAllowedHosts({ CRUCIBLE_HOST: value }).size).toBe(3);
@@ -61,7 +70,9 @@ describe("checkRequest", () => {
   it("書き換える要求は同じオリジンだけ（scheme は比べない）", () => {
     expect(check("POST", { ...HOST, origin: "https://LOCALHOST:8081" })).toBeNull();
     expect(check("DELETE", { ...HOST, "sec-fetch-site": "same-origin" })).toBeNull();
-    expect(check("POST", { ...HOST, "sec-fetch-site": "none" })?.status).toBe(403);
+    for (const site of ["same-site", "cross-site", "none"]) {
+      expect(check("POST", { ...HOST, "sec-fetch-site": site })?.status).toBe(403);
+    }
     expect(check("POST", { ...HOST, origin: "http://localhost:9999" })?.status).toBe(403);
     expect(check("POST", HOST)?.status).toBe(403);
   });
@@ -80,10 +91,65 @@ describe("checkRequest", () => {
     ).toBeNull();
   });
 
+  it("似た種類の本文と、読めない長さは断る", () => {
+    const base = { ...HOST, origin: "http://localhost:8081" };
+    for (const type of ["text/json", "application/jsonx"]) {
+      expect(check("POST", { ...base, "content-length": "2", "content-type": type })?.status).toBe(415);
+    }
+    expect(check("POST", { ...base, "content-length": "abc" })?.status).toBe(415);
+  });
+
+  it("事前確認も知らない Host では受けない", () => {
+    expect(check("OPTIONS", { host: "evil.example" })?.status).toBe(403);
+    expect(check("OPTIONS", HOST)).toBeNull();
+  });
+
   it("手前に中継があるときは、Host がポートまで Origin と一致する必要がある", () => {
     const env = { CRUCIBLE_ALLOWED_HOSTS: "registry.example.com" };
     const origin = "https://registry.example.com:8443";
     expect(check("POST", { host: "registry.example.com:8443", origin }, env)).toBeNull();
     expect(check("POST", { host: "registry.example.com", origin }, env)?.status).toBe(403);
+  });
+});
+
+describe("logRejection", () => {
+  const HOST_DETAIL = "Host not allowed (see CRUCIBLE_ALLOWED_HOSTS)";
+  let warn: MockInstance<typeof console.warn>;
+  let refuse: (detail: string, headers: Record<string, string>) => void;
+
+  // 記録の数え方はモジュールが持つので、1 件ごとに読み込み直す
+  beforeEach(async () => {
+    vi.resetModules();
+    for (const key of ["CRUCIBLE_ALLOWED_HOSTS", "CRUCIBLE_BASE_URL", "CRUCIBLE_HOST"]) vi.stubEnv(key, "");
+    warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const { logRejection } = await import("./request-guard");
+    refuse = (detail, headers) => logRejection(detail, new Headers(headers));
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllEnvs();
+  });
+
+  it("届いた値を、短く切って表示できる文字だけにして残す", () => {
+    refuse(HOST_DETAIL, { host: `a.example\x9b2J${"b".repeat(5000)}` });
+    refuse("x", { host: "localhost:8081", origin: "https://evil.example" });
+    expect(warn.mock.calls.flat()).toEqual([
+      `Refused: ${HOST_DETAIL}. Host: a.example?2J${"b".repeat(88)}, Origin: -. ` +
+        "Accepted hosts: 127.0.0.1, ::1, localhost",
+      "Refused: x. Host: localhost:8081, Origin: https://evil.example",
+    ]);
+  });
+
+  it("同じ内容は 1 回・1 分に 10 行まで", () => {
+    const now = vi.spyOn(performance, "now").mockReturnValue(1_000_000);
+    for (let i = 0; i < 3; i++) refuse(HOST_DETAIL, { host: "same.example" });
+    expect(warn).toHaveBeenCalledTimes(1);
+    for (let i = 0; i < 30; i++) refuse(HOST_DETAIL, { host: `h${i}.example` });
+    expect(warn).toHaveBeenCalledTimes(10);
+    // 1 分たつと、また残る
+    now.mockReturnValue(1_060_000);
+    refuse(HOST_DETAIL, { host: "same.example" });
+    expect(warn).toHaveBeenCalledTimes(11);
   });
 });

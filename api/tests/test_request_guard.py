@@ -4,12 +4,22 @@
 from __future__ import annotations
 
 import asyncio
+import os
+import subprocess
+import sys
+from pathlib import Path
 from unittest.mock import MagicMock
 
 import pytest
 from fastapi.testclient import TestClient
 
-from request_guard import build_allowed_hosts, check_request, parse_host
+import request_guard
+from request_guard import (
+    RequestGuardMiddleware,
+    build_allowed_hosts,
+    check_request,
+    parse_host,
+)
 
 ORIGINS = ["http://localhost:8081", "http://127.0.0.1:8081"]
 
@@ -53,11 +63,17 @@ class TestBuildAllowedHosts:
 
     def test_env_forms(self):
         hosts = build_allowed_hosts({
-            "CRUCIBLE_ALLOWED_HOSTS": "a.example, b.example:8080 ,http://C.example:9/x,fd00::2,",
-            "CRUCIBLE_BASE_URL": "http://10.0.0.1",
+            "CRUCIBLE_ALLOWED_HOSTS": "a.example, b.example:8080 ,http://C.example:9/x,fd00::2,d.example/,",
+            "CRUCIBLE_BASE_URL": "http://user:pass@10.0.0.1/",
             "CRUCIBLE_HOST": "fd00::1",
         })
-        assert {"a.example", "b.example", "c.example", "fd00::2", "10.0.0.1", "fd00::1"} <= hosts
+        assert {
+            "a.example", "b.example", "c.example", "d.example", "fd00::2", "10.0.0.1", "fd00::1",
+        } <= hosts
+
+    @pytest.mark.parametrize("value", ["localhost@evil.example", "evil.example/x", "http//evil.example", "/"])
+    def test_unreadable_entries_are_ignored(self, value):
+        assert build_allowed_hosts({"CRUCIBLE_ALLOWED_HOSTS": value}) == build_allowed_hosts({})
 
     @pytest.mark.parametrize("value", ["0.0.0.0", "::", ""])
     def test_unspecified_crucible_host_is_ignored(self, value):
@@ -79,6 +95,18 @@ class TestCheckRequest:
         assert _check(origin="https://LOCALHOST:8080") is None
         assert _check(origin="http://localhost:9999")[0] == 403
 
+    @pytest.mark.parametrize("method", ["POST", "PUT", "PATCH", "DELETE"])
+    def test_every_write_method_needs_an_allowed_origin(self, method):
+        assert _check(method, origin="https://evil.example")[0] == 403
+        assert _check(method, origin="http://localhost:8080") is None
+
+    def test_origin_that_only_starts_with_the_host_is_rejected(self):
+        headers = {
+            "host": "registry.example.com",
+            "origin": "https://registry.example.com.evil.example",
+        }
+        assert check_request("POST", headers, {"registry.example.com"}, ORIGINS)[0] == 403
+
     @pytest.mark.parametrize("site,allowed", [
         ("same-origin", True), ("none", True), ("same-site", False), ("cross-site", False),
     ])
@@ -91,6 +119,13 @@ class TestCheckRequest:
 
     def test_empty_body_needs_no_content_type(self):
         assert _check(content_length="0") is None
+
+    @pytest.mark.parametrize("content_type", ["text/json", "application/jsonx"])
+    def test_similar_content_types_are_rejected(self, content_type):
+        assert _check(content_length="2", content_type=content_type)[0] == 415
+
+    def test_unreadable_length_counts_as_a_body(self):
+        assert _check(content_length="abc")[0] == 415
 
 
 # ============================================================
@@ -247,6 +282,25 @@ class TestPreflight:
         assert resp.status_code == 403
 
 
+def _asgi_status(app, headers, method="GET"):
+    """ヘッダーをそのまま渡して ASGI アプリを呼び、応答のステータスを返す。"""
+    sent = []
+
+    async def receive():
+        return {"type": "http.request", "body": b"", "more_body": False}
+
+    async def send(message):
+        sent.append(message)
+
+    scope = {
+        "type": "http", "method": method, "path": "/health", "raw_path": b"/health",
+        "query_string": b"", "headers": headers, "scheme": "http",
+        "http_version": "1.1", "root_path": "",
+    }
+    asyncio.run(app(scope, receive, send))
+    return sent[0]["status"]
+
+
 class TestMiddleware:
     @pytest.mark.parametrize("name", [b"host", b"origin", b"content-type"])
     def test_duplicated_header(self, name):
@@ -255,21 +309,17 @@ class TestMiddleware:
         headers = [(b"host", b"localhost"), (name, b"localhost")]
         if name != b"host":
             headers.append((name, b"localhost"))
-        sent = []
+        assert _asgi_status(main.app, headers) == 400
 
-        async def receive():
-            return {"type": "http.request", "body": b"", "more_body": False}
-
-        async def send(message):
-            sent.append(message)
-
-        scope = {
-            "type": "http", "method": "GET", "path": "/health", "raw_path": b"/health",
-            "query_string": b"", "headers": headers, "scheme": "http",
-            "http_version": "1.1", "root_path": "",
-        }
-        asyncio.run(main.app(scope, receive, send))
-        assert sent[0]["status"] == 400
+    def test_allowed_hosts_come_from_the_environment(self):
+        """起動時の環境変数が、実際に使う一覧に入る。"""
+        result = subprocess.run(
+            [sys.executable, "-c", "import main; print(*main._allowed_hosts)"],
+            cwd=Path(__file__).resolve().parent.parent,
+            env={**os.environ, "CRUCIBLE_ALLOWED_HOSTS": "registry.example.com"},
+            capture_output=True, text=True, check=True,
+        )
+        assert "registry.example.com" in result.stdout.split()
 
     def test_lifespan_passes_through(self, monkeypatch):
         import main
@@ -278,3 +328,44 @@ class TestMiddleware:
         monkeypatch.setattr(main, "_update_scheduler_stop", MagicMock())
         with TestClient(main.app, base_url="http://localhost:8000") as c:
             assert c.get("/health").status_code in (200, 401)
+
+
+class TestRejectionLog:
+    @pytest.fixture()
+    def refuse(self, monkeypatch):
+        """localhost だけを受ける検査を 1 つ作り、断られる要求を送る。時刻は clock で動かす。"""
+        clock = [1000.0]
+        monkeypatch.setattr(request_guard.time, "monotonic", lambda: clock[0])
+        guard = RequestGuardMiddleware(None, lambda: {"localhost"}, lambda: [])
+
+        def send(*headers, method="GET"):
+            assert _asgi_status(guard, list(headers), method) in (403, 415)
+
+        send.clock = clock
+        return send
+
+    def test_line_shows_what_arrived(self, refuse, caplog):
+        refuse((b"host", b"registry.example.com\x1b[2J\x9b2J"))
+        refuse((b"host", b"localhost"), (b"origin", b"https://evil.example"), method="POST")
+        assert [record.getMessage() for record in caplog.records] == [
+            "Refused: Host not allowed (see CRUCIBLE_ALLOWED_HOSTS)."
+            " Host: registry.example.com?[2J?2J, Origin: -. Accepted hosts: localhost",
+            "Refused: Origin not allowed (see CRUCIBLE_CORS_ORIGINS)."
+            " Host: localhost, Origin: https://evil.example",
+        ]
+
+    def test_long_value_is_cut(self, refuse, caplog):
+        refuse((b"host", b"a" * 5000))
+        assert f"Host: {'a' * 100}, Origin" in caplog.records[0].getMessage()
+
+    def test_same_line_once_and_ten_lines_per_minute(self, refuse, caplog):
+        for _ in range(3):
+            refuse((b"host", b"same.example"))
+        assert len(caplog.records) == 1
+        for i in range(30):
+            refuse((b"host", f"h{i}.example".encode()))
+        assert len(caplog.records) == 10
+        # 1 分たつと、また残る
+        refuse.clock[0] += 60
+        refuse((b"host", b"same.example"))
+        assert len(caplog.records) == 11

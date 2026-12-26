@@ -6,10 +6,7 @@ import { checkRequest } from "../../lib/request-guard";
 export function guardRequest(req: Request): NextResponse | null {
   const rejection = checkRequest(req);
   if (!rejection) return null;
-  return NextResponse.json(
-    { detail: rejection.detail },
-    { status: rejection.status, headers: { "X-Content-Type-Options": "nosniff" } },
-  );
+  return NextResponse.json({ detail: rejection.detail }, { status: rejection.status });
 }
 
 /** 値を中継先のパスの 1 区切りにする。区切りとして扱えない値は null。 */

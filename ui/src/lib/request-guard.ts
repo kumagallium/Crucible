@@ -1,4 +1,10 @@
 // UI が受け付ける要求の規則（API 側の api/request_guard.py と同じ意味にする）
+// API と違うのは次の 3 つだけ
+//   ・コンテナどうしの名前 (api など) と CORS の許可一覧は、API だけが見る
+//   ・Origin が無い書き換えは、API はコマンドなどからの要求として受け、UI は断る（Sec-Fetch-Site が same-origin なら受ける）。
+//     UI は自分の API キーを付けて中継するので、自分の画面からの要求だけを受ける
+//   ・同じヘッダーが 2 つある要求は、API だけが断る（UI では Node.js が先に 1 つにまとめる）
+//
 //   A. Host ヘッダーのホスト名が許可一覧にある要求だけを受ける
 //   B. 書き換える要求（GET / HEAD / OPTIONS 以外）は、同じオリジンからのものだけを受ける
 //   C. 本文のある要求は application/json だけを受ける
@@ -10,7 +16,8 @@ type Env = Record<string, string | undefined>;
 
 // 断るときの文。別の名前で開きたい人が、見る設定に行き着けるようにする
 const HOST_REJECTED = "Host not allowed (see CRUCIBLE_ALLOWED_HOSTS)";
-const ORIGIN_REJECTED = "Origin not allowed (it must match the Host header)";
+const ORIGIN_REJECTED =
+  "Origin not allowed: it must match Host (behind a proxy, pass Host through unchanged; from a script, call the API instead)";
 
 const LOOPBACK_HOSTS = ["localhost", "127.0.0.1", "::1"];
 // すべてのアドレスを表す値は、ホスト名として扱わない
@@ -33,7 +40,7 @@ export function parseHost(value: string | null | undefined): string | null {
 
 /** 設定値（host / host:port / http://host:port）からホスト名を取り出す。 */
 function hostFromSetting(value: string): string | null {
-  let text = value.trim();
+  let text = value.trim().replace(/\/+$/, "");
   const scheme = text.indexOf("://");
   if (scheme >= 0) {
     text = text.slice(scheme + 3).split(/[/?#]/)[0];
@@ -96,4 +103,28 @@ export function checkRequest(
   }
 
   return null;
+}
+
+// 記録は 1 分に 10 行まで・同じ内容は 1 分に 1 回（要求を繰り返されても記録が膨らまない）
+const LOG_WINDOW_MS = 60_000;
+const MAX_LINES_PER_WINDOW = 10;
+let windowStart = 0;
+const lines = new Set<string>();
+
+/** 断った理由を、届いた Host と Origin と一緒に記録する。値は外から来るので、短く切って表示できる文字だけにする。 */
+export function logRejection(detail: string, headers: Headers): void {
+  const now = performance.now();
+  if (now - windowStart >= LOG_WINDOW_MS) {
+    windowStart = now;
+    lines.clear();
+  }
+  const shown = (name: string) =>
+    (headers.get(name) ?? "-").slice(0, 100).replace(/[^\x21-\x7e]/g, "?");
+  let line = `Refused: ${detail}. Host: ${shown("host")}, Origin: ${shown("origin")}`;
+  if (detail === HOST_REJECTED) {
+    line += `. Accepted hosts: ${[...buildAllowedHosts(process.env)].sort().join(", ")}`;
+  }
+  if (lines.has(line) || lines.size >= MAX_LINES_PER_WINDOW) return;
+  lines.add(line);
+  console.warn(line);
 }
