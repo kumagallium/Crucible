@@ -6,10 +6,14 @@
   C. 本文のある要求は application/json だけを受ける
   D. 応答に X-Content-Type-Options: nosniff を付ける
 
+A〜C は、だまされたブラウザから来る要求を断るためのもの。正しい X-API-Key が付いた要求には当てない
+(だます側は鍵を知らないので、鍵を使うプログラムの呼び方は変えなくてよい)。鍵が未設定なら必ず当てる。
+
 X-Forwarded-Host / Forwarded は呼び出し元が自由に付けられるので参照しない。
 """
 from __future__ import annotations
 
+import hmac
 import json
 import logging
 import re
@@ -157,12 +161,18 @@ class RequestGuardMiddleware:
         app,
         get_allowed_hosts: Callable[[], Collection[str]],
         get_allowed_origins: Callable[[], Collection[str]],
+        get_api_key: Callable[[], str] = lambda: "",
     ) -> None:
         self.app = app
         self._get_allowed_hosts = get_allowed_hosts
         self._get_allowed_origins = get_allowed_origins
+        self._get_api_key = get_api_key
         self._window_start = 0.0
         self._lines: set[str] = set()
+
+    def _has_api_key(self, headers: Mapping[str, str]) -> bool:
+        key = self._get_api_key()
+        return bool(key) and hmac.compare_digest(headers.get("x-api-key", "").encode(), key.encode())
 
     def _log_rejection(self, detail: str, headers: Mapping[str, str]) -> None:
         """断った理由を、届いた Host と Origin と一緒に記録する。値は外から来るので、短く切って表示できる文字だけにする。"""
@@ -208,6 +218,8 @@ class RequestGuardMiddleware:
 
         if duplicated:
             rejection: Optional[tuple[int, str]] = (400, "Duplicate header")
+        elif self._has_api_key(headers):
+            rejection = None
         else:
             rejection = check_request(
                 scope["method"],

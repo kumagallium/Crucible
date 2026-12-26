@@ -132,14 +132,11 @@ class TestCheckRequest:
 # TestClient を通した結合テスト
 # ============================================================
 
-@pytest.fixture(params=["no_key", "with_key"])
-def client(request, api_client, monkeypatch, tmp_registry_file):
-    """キーなし・ありの両方で同じ結果になることを確かめる。"""
+@pytest.fixture()
+def client(api_client, monkeypatch, tmp_registry_file):
+    """鍵を設定していない API。鍵があるときは TestApiKey で見る。"""
     import main
 
-    if request.param == "with_key":
-        monkeypatch.setattr(main, "_REGISTRY_API_KEY", "test-secret-key")
-        api_client.headers["X-API-Key"] = "test-secret-key"
     monkeypatch.setattr(main, "_allowed_hosts", build_allowed_hosts({}))
     monkeypatch.setattr(main, "_cors_origins", ORIGINS)
     monkeypatch.setattr(main.deployer, "refresh_statuses", lambda: None)
@@ -238,12 +235,6 @@ class TestOriginRule:
         resp = _register(client, {"Content-Type": "application/json", **headers})
         assert resp.status_code == 202
 
-    def test_bad_origin_is_rejected_without_key(self, client):
-        """守りはキーの検査より前。"""
-        client.headers.pop("X-API-Key", None)
-        resp = client.post("/api/servers/x/stop", headers={"Origin": "https://evil.example"})
-        assert resp.status_code == 403
-
 
 class TestContentTypeRule:
     @pytest.mark.parametrize("content_type", [
@@ -299,6 +290,57 @@ def _asgi_status(app, headers, method="GET"):
     }
     asyncio.run(app(scope, receive, send))
     return sent[0]["status"]
+
+
+async def _ok_app(scope, receive, send):
+    await send({"type": "http.response.start", "status": 200, "headers": []})
+    await send({"type": "http.response.body", "body": b""})
+
+
+class TestApiKey:
+    """正しい鍵が付いた要求には、規則を当てない。"""
+
+    # どれも、鍵が無ければ断られる要求
+    HOST = (b"host", b"registry-api:9000")
+    ORIGIN = (b"origin", b"https://dash.example")
+    BODY = ((b"content-length", b"2"), (b"content-type", b"text/plain"))
+    REFUSED = [
+        ("GET", [HOST], 403),
+        ("POST", [(b"host", b"localhost"), ORIGIN], 403),
+        ("POST", [(b"host", b"localhost"), *BODY], 415),
+        ("POST", [HOST, ORIGIN, *BODY], 403),
+    ]
+
+    @staticmethod
+    def _status(setting, sent, method, headers):
+        guard = RequestGuardMiddleware(_ok_app, lambda: {"localhost"}, lambda: [], lambda: setting)
+        key = [] if sent is None else [(b"x-api-key", sent)]
+        return _asgi_status(guard, [*headers, *key], method)
+
+    @pytest.mark.parametrize("method,headers,refused", REFUSED)
+    def test_right_key(self, method, headers, refused):
+        assert self._status("secret", b"secret", method, headers) == 200
+
+    @pytest.mark.parametrize("method,headers,refused", REFUSED)
+    @pytest.mark.parametrize("setting,sent", [
+        ("secret", None), ("secret", b""), ("secret", b"secre"), ("secret", b"secret2"), ("secret", b"SECRET"),
+        # 鍵が未設定なら、何が付いていても当てる
+        ("", None), ("", b""), ("", b"secret"),
+    ])
+    def test_anything_else(self, setting, sent, method, headers, refused):
+        assert self._status(setting, sent, method, headers) == refused
+
+    def test_duplicated_host_is_refused_even_with_the_key(self):
+        assert self._status("secret", b"secret", "GET", [self.HOST, self.HOST]) == 400
+
+    def test_key_is_the_one_the_api_checks(self, client, monkeypatch):
+        import main
+
+        monkeypatch.setattr(main, "_REGISTRY_API_KEY", "test-secret-key")
+        assert client.get("/api/servers", headers={"X-API-Key": "wrong"}).status_code == 401
+        for key, status in [("wrong", 403), ("test-secret-key", 200)]:
+            resp = client.get("/api/servers", headers={"Host": "registry-api:9000", "X-API-Key": key})
+            assert resp.status_code == status
 
 
 class TestMiddleware:

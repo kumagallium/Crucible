@@ -200,13 +200,16 @@ UI と API は、次の名前あての要求にだけ答えます。ほかの名
 - `CRUCIBLE_ALLOWED_HOSTS` に書いた名前（そのままの名前。`*` は使えません）
 - ほかのコンテナから（API だけ）: ポート 8000 の `api`・`crucible-api`・`mcp-registry-api`
 
+API は、正しい `X-API-Key` が付いた要求なら、どの名前あてでも受けます。鍵を使うプログラムのために設定を足す必要はありません。
+
 | こういうとき | すること |
 |------------|---------|
-| 別の名前や IP で開く。コンテナから `host.docker.internal` のような名前で API を呼ぶ | その名前を `CRUCIBLE_ALLOWED_HOSTS` に足す |
+| 別の名前や IP で UI を開く | その名前を `CRUCIBLE_ALLOWED_HOSTS` に足す |
 | 手前にリバースプロキシを置く | 公開する名前を `CRUCIBLE_ALLOWED_HOSTS` に足し、`Host` をポートも含めてそのまま渡す（nginx では `proxy_set_header Host $http_host;`） |
-| スクリプトやコマンドから使う | `X-API-Key` を付けて API を呼び、本文は `application/json` で送る（UI が変更を受け付けるのは自分の画面からだけ） |
-| 別のオリジンの画面から API を呼ぶ | そのオリジンを `CRUCIBLE_CORS_ORIGINS` に書く（`*` が効くのは読み取りだけ） |
-| 自分で書いた compose を使う | `CRUCIBLE_HOST`・`CRUCIBLE_BASE_URL`・`CRUCIBLE_ALLOWED_HOSTS` を、UI と API の両方のコンテナに渡す。API のサービス名が上の 3 つと違うときは、その名前も足す |
+| スクリプトやコマンドから使う | `X-API-Key` を付けて API を呼ぶ（UI が変更を受け付けるのは自分の画面からだけ） |
+| 別のオリジンの画面から API を呼ぶ | そのオリジンを `CRUCIBLE_CORS_ORIGINS` に書く |
+| 自分で書いた compose を使う | `CRUCIBLE_HOST`・`CRUCIBLE_BASE_URL`・`CRUCIBLE_ALLOWED_HOSTS` を、UI と API の両方のコンテナに渡す |
+| `REGISTRY_API_KEY` を設定していない | ほかのコンテナが API を呼ぶときの名前（`host.docker.internal` や、上の 3 つと違うサービス名）を `CRUCIBLE_ALLOWED_HOSTS` に足し、本文は `application/json` で送る。`CRUCIBLE_CORS_ORIGINS=*` が効くのは読み取りだけ |
 
 `.env` を変えたら、起動のときと同じ `-f` を付けて `docker compose up -d` で反映します（`restart` では前の値のままです）。断られた理由は `docker compose logs ui api` で見られます。
 

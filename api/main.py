@@ -131,6 +131,7 @@ app.add_middleware(
     RequestGuardMiddleware,
     get_allowed_hosts=lambda: _allowed_hosts,
     get_allowed_origins=lambda: _cors_origins,
+    get_api_key=lambda: _REGISTRY_API_KEY,
 )
 
 # ジョブストア (メモリ内; 再起動で消える)

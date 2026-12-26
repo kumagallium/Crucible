@@ -200,13 +200,16 @@ The UI and API answer requests addressed to the names below, and refuse all othe
 - the names in `CRUCIBLE_ALLOWED_HOSTS` (exact names, no wildcards)
 - from other containers, API only: `api`, `crucible-api` and `mcp-registry-api` on port 8000
 
+Requests to the API that carry the right `X-API-Key` are accepted under any name, so programs that use the key need no extra setting.
+
 | If you… | Then… |
 |---------|-------|
-| open it under another name or address, or call the API from a container as something like `host.docker.internal` | add that name to `CRUCIBLE_ALLOWED_HOSTS` |
+| open the UI under another name or address | add that name to `CRUCIBLE_ALLOWED_HOSTS` |
 | put a reverse proxy in front | add its public name to `CRUCIBLE_ALLOWED_HOSTS`, and have it pass the `Host` header through unchanged, including the port (in nginx: `proxy_set_header Host $http_host;`) |
-| use scripts or the command line | call the API with `X-API-Key` and send bodies as `application/json`; the UI accepts changes from its own pages only |
-| call the API from a page on another origin | list that exact origin in `CRUCIBLE_CORS_ORIGINS` (`*` works for reading only) |
-| use your own compose file | pass `CRUCIBLE_HOST`, `CRUCIBLE_BASE_URL` and `CRUCIBLE_ALLOWED_HOSTS` to both the UI and the API container; if your API service has another name than the three above, list that name too |
+| use scripts or the command line | call the API with `X-API-Key`; the UI accepts changes from its own pages only |
+| call the API from a page on another origin | list that exact origin in `CRUCIBLE_CORS_ORIGINS` |
+| use your own compose file | pass `CRUCIBLE_HOST`, `CRUCIBLE_BASE_URL` and `CRUCIBLE_ALLOWED_HOSTS` to both the UI and the API container |
+| run without `REGISTRY_API_KEY` | add the names other containers use for the API to `CRUCIBLE_ALLOWED_HOSTS` (such as `host.docker.internal`, or a service name other than the three above), and send bodies as `application/json`. `CRUCIBLE_CORS_ORIGINS=*` allows reading only |
 
 Apply changes to `.env` with `docker compose up -d` and the `-f` options you start it with (`restart` keeps the old values). When a request is refused, `docker compose logs ui api` shows the reason.
 
