@@ -54,6 +54,8 @@ services:
       - CRUCIBLE_BASE_URL=${CRUCIBLE_BASE_URL:-http://127.0.0.1}
       # CORS 許可オリジン（カンマ区切り）
       - CRUCIBLE_CORS_ORIGINS=${CRUCIBLE_CORS_ORIGINS:-}
+      # 追加で受け付けるホスト名（カンマ区切り）
+      - CRUCIBLE_ALLOWED_HOSTS=${CRUCIBLE_ALLOWED_HOSTS:-}
       # socket-proxy 経由で Docker CLI を使用
       - DOCKER_HOST=tcp://socket-proxy:2375
     extra_hosts:
@@ -83,6 +85,10 @@ services:
     environment:
       - API_BASE_URL=http://api:8000
       - REGISTRY_API_KEY=${REGISTRY_API_KEY:-}
+      # UI が受け付けるホスト名を決める値
+      - CRUCIBLE_HOST=${CRUCIBLE_HOST:-127.0.0.1}
+      - CRUCIBLE_BASE_URL=${CRUCIBLE_BASE_URL:-http://127.0.0.1}
+      - CRUCIBLE_ALLOWED_HOSTS=${CRUCIBLE_ALLOWED_HOSTS:-}
     depends_on:
       - api
     networks:
