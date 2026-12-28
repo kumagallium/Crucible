@@ -333,7 +333,7 @@ main() {
     info ""
     info "【次のステップ】"
     info "  1. .env を確認（CRUCIBLE_HOST をサーバーの IP に変更する場合）"
-    info "  2. docker compose restart"
+    info "  2. sudo docker compose up -d（.env の変更を反映。restart では反映されません）"
     info ""
     info "【アクセス方法】"
     info "  SSH: ssh -p ${SSH_PORT} <user>@<server-ip>"
