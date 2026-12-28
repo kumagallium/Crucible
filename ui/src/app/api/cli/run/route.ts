@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { guardRequest } from "../../guard";
 
 const API_BASE = process.env.API_BASE_URL || "http://api:8000";
 const API_KEY = process.env.REGISTRY_API_KEY || "";
@@ -7,6 +8,8 @@ const API_KEY = process.env.REGISTRY_API_KEY || "";
 const CLI_TIMEOUT_MS = 180_000;
 
 export async function POST(req: NextRequest) {
+  const rejected = guardRequest(req);
+  if (rejected) return rejected;
   try {
     const body = await req.json();
     const headers: HeadersInit = { "Content-Type": "application/json" };
