@@ -129,6 +129,15 @@ docker compose -f docker-compose.yml -f docker-compose.dify.yml up -d
 - **UI**: http://127.0.0.1:8081
 - **API**: http://127.0.0.1:8080
 
+### 更新
+
+```bash
+git pull
+docker compose up -d --build
+```
+
+起動のときと同じ `-f` を付けてください（`docker-compose.dify.yml` を使う場合など）。`setup-server.sh` で入れた場合は、`docker compose` に `sudo` を付けます。
+
 ## サーバーデプロイ
 
 **Ubuntu 22.04 LTS** でテスト済み。セットアップスクリプトが Docker のインストール、セキュリティ強化、Crucible の起動を一括で行います。
@@ -166,6 +175,7 @@ SSH_PORT=<your-port> sudo bash setup-server.sh
 | `CRUCIBLE_UI_PORT` | `8081` | UI 公開ポート |
 | `CRUCIBLE_BASE_URL` | `http://127.0.0.1` | サーバーの SSE ベース URL |
 | `CRUCIBLE_CORS_ORIGINS` | *(localhost)* | CORS 許可オリジン（カンマ区切り） |
+| `CRUCIBLE_ALLOWED_HOSTS` | *(なし)* | UI と API が追加で受け付けるホスト名（カンマ区切り） |
 | `REGISTRY_API_KEY` | *(なし)* | API 認証キー |
 | `TOKEN_ENCRYPTION_KEY` | *(なし)* | GitHub Token 暗号化キー |
 | `AUTO_UPDATE_INTERVAL` | `3600` | 自動更新チェック間隔（秒、0 で無効化） |
@@ -182,6 +192,28 @@ CRUCIBLE_HOST=10.0.0.1
 CRUCIBLE_BASE_URL=http://10.0.0.1
 CRUCIBLE_CORS_ORIGINS=http://10.0.0.1:8081,http://localhost:8081
 ```
+
+UI にログインはなく、中継する要求には UI が API キーを付けます。ポートに届く人はだれでも Registry を使えるので、VPN のアドレスに割り当て、公開のアドレスや `0.0.0.0` にはしないでください。別のマシン 1 台から UI を開くだけなら、`CRUCIBLE_HOST` は既定のまま、SSH のトンネルを使えます。`ssh -L 8081:127.0.0.1:8081 <サーバー>` を実行して、`http://localhost:8081` を開きます。
+
+UI と API は、次の名前あての要求にだけ答えます。ほかの名前には `403 Host not allowed` を返します。
+
+- `localhost`・`127.0.0.1`・`[::1]`
+- `CRUCIBLE_HOST` と `CRUCIBLE_BASE_URL` のホスト（`0.0.0.0` は数えません）
+- `CRUCIBLE_ALLOWED_HOSTS` に書いた名前（そのままの名前。`*` は使えません）
+- ほかのコンテナから（API だけ）: ポート 8000 の `api`・`crucible-api`・`mcp-registry-api`
+
+API は、正しい `X-API-Key` が付いた要求なら、どの名前あてでも受けます。鍵を使うプログラムのために設定を足す必要はありません。これが当てはまるのは 16 文字以上の鍵です。`.env.example` の見本の値は、だれでも読めるので含みません。
+
+| こういうとき | すること |
+|------------|---------|
+| 別の名前や IP で UI を開く | その名前を `CRUCIBLE_ALLOWED_HOSTS` に足す |
+| 手前にリバースプロキシを置く | 公開する名前を `CRUCIBLE_ALLOWED_HOSTS` に足し、`Host` をポートも含めてそのまま渡す（nginx では `proxy_set_header Host $http_host;`）。そのまま渡さないと、UI が開かないか、開いてもボタンが効かない。名前の確認も効かないことがある |
+| スクリプトやコマンドから使う | `X-API-Key` を付けて API を呼ぶ（UI が変更を受け付けるのは自分の画面からだけ） |
+| 別のオリジンの画面から API を呼ぶ | そのオリジンを `CRUCIBLE_CORS_ORIGINS` に書く |
+| 自分で書いた compose を使う | `CRUCIBLE_HOST`・`CRUCIBLE_BASE_URL`・`CRUCIBLE_ALLOWED_HOSTS` を、UI と API の両方のコンテナに渡す |
+| `REGISTRY_API_KEY` を設定していない、または短い鍵や見本の値を使っている | API を呼ぶときの名前（`host.docker.internal` や、上の 3 つと違うサービス名など）を `CRUCIBLE_ALLOWED_HOSTS` に足し、本文は `application/json` で送る。`CRUCIBLE_CORS_ORIGINS=*` が効くのは読み取りだけ。UI の `API_BASE_URL` の名前が抜けていると、UI の一覧が空になる |
+
+`.env` を変えたら、起動のときと同じ `-f` を付けて `docker compose up -d` で反映します（`restart` では前の値のままです）。断られた理由は `docker compose logs ui api` で見られます。
 
 ローカルで利用する場合（デフォルト）は設定不要です。
 
