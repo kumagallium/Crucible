@@ -9,7 +9,13 @@ export default defineConfig({
     coverage: {
       provider: "v8",
       reporter: ["text", "text-summary", "lcov"],
-      include: ["src/lib/**", "src/app/api/proxy.ts"],
+      include: [
+        "src/lib/**",
+        "src/app/api/proxy.ts",
+        "src/app/api/guard.ts",
+        "src/app/api/**/route.ts",
+        "src/middleware.ts",
+      ],
       exclude: ["src/**/*.test.*", "src/**/*.stories.*", "src/lib/types.ts"],
     },
   },
